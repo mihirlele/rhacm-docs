@@ -1,0 +1,798 @@
+:_mod-docs-content-type: REFERENCE
+
+[#namespace-reference]
+= Namespace reference
+
+[role="_abstract"]
+{acm}, the {mce}, and the Open Cluster Management (OCM) framework create and manage several namespaces during installation and operation. This reference clarifies namespace ownership, the components residing within them, their deployment target (hub cluster or managed cluster), and whether each namespace is safe for add-on developers to use.
+
+Understanding which layer owns a namespace determines who reconciles it and whether custom resources are safe to place there.
+
+== Architecture overview
+
+{acm-short}, {mce-short}, and OCM form a layered architecture. Each layer builds on the one below it:
+
+* *{acm-short} (top layer)* -- Governance, Applications, Observability. Managed by the `MultiClusterHub` operator.
+* *{mce-short} (foundation)* -- Cluster Lifecycle, Registration, Import. Managed by the `MultiClusterEngine` operator.
+* *OCM (open-source framework)* -- Placement, Work, Add-ons. Includes the `ClusterManager`, `Klusterlet`, and `Add-on Manager`.
+
+The _hub cluster_ maintains global state, pushes desired state through `ManifestWork`, and runs {acm-short}, {mce-short}, and OCM hub components. The _managed cluster_ executes asynchronous work requests, runs klusterlet agents, and maintains a minimal namespace footprint.
+
+For more information about the overall architecture, see xref:../about/architecture.adoc#multicluster-architecture[Multicluster architecture].
+
+== Namespace ownership
+
+Namespaces are owned by one of the three layers. The owner determines which operator reconciles the namespace and whether foreign resources are tolerated.
+
+|===
+| Owner | Description
+
+| {acm-short} (`MultiClusterHub`)
+| Namespaces owned and reconciled by the `MultiClusterHub` operator. Highly reconciled -- foreign resources are pruned.
+
+| {mce-short} (`MultiClusterEngine`)
+| Namespaces owned by the `MultiClusterEngine` operator. Provides foundational cluster lifecycle services.
+
+| OCM
+| Namespaces owned by the upstream OCM framework (`ClusterManager`, `Klusterlet`, add-on framework).
+|===
+
+The following terms are used throughout this reference:
+
+|===
+| Term | Meaning
+
+| Always
+| Created on every {acm-short} or {mce-short} installation.
+
+| Conditional
+| Created only when a specific feature or add-on is enabled.
+
+| Variable
+| Pattern-based namespace. The name depends on configuration or resource.
+
+| Hub
+| Exists on the hub cluster.
+
+| Managed
+| Exists on managed (spoke) clusters.
+
+| Both
+| Exists on both hub and managed clusters.
+
+| Add-On Safe
+| Safe for add-on developers to deploy custom resources into.
+
+| Reconciled
+| Actively reconciled by an operator. Foreign resources might be pruned.
+|===
+
+[#core-namespaces]
+== Core namespaces
+
+These namespaces are foundational to {mce-short} and {acm-short} and are always present after installation.
+
+[#core-hub-namespaces]
+=== Hub cluster foundation
+
+`open-cluster-management`::
+
+|===
+| Field | Value
+
+| Owner
+| {acm-short} (`MultiClusterHub` operator) / Core OCM
+
+| Purpose
+| Primary hub namespace. Hosts the `MultiClusterHub` operator, `ClusterManager`, `registration-controller`, `work-controller`, `addon-manager`, and `placement-controller`. The default namespace for hub-side OCM components. Also hosts application lifecycle pods (`multicluster-operators-hub-subscription`, `multicluster-operators-channel`, `multicluster-integrations`).
+
+| Created
+| Always
+
+| Location
+| Hub
+
+| Add-On Safe
+| No
+
+| Reconciliation
+| Highly reconciled. The `MultiClusterHub` operator defends this namespace -- any custom resource not recognized by the operator is flagged as foreign drift and actively pruned.
+|===
+
+`multicluster-engine`::
+
+|===
+| Field | Value
+
+| Owner
+| {mce-short} (`MultiClusterEngine` operator)
+
+| Purpose
+| Namespace for the {mce-short} and its managed components. {mce-short} is the foundation layer that {acm-short} installs on top of. Contains controllers and operands including `managedcluster-import-controller-v2`, `cluster-proxy-addon-manager`, `ocm-controller`, and `clusterlifecycle-state-metrics-v2`. Automatically installed during {acm-short} deployment.
+
+| Created
+| Always
+
+| Location
+| Hub
+
+| Add-On Safe
+| No
+
+| Reconciliation
+| Reconciled by the {mce-short} operator. Do not hardcode resources here.
+|===
+
+`open-cluster-management-hub`::
+
+|===
+| Field | Value
+
+| Owner
+| OCM (`ClusterManager` operator)
+
+| Purpose
+| Default namespace for `ClusterManager` hub control plane components. Hosts the core hub framework components: `cluster-manager-addon-manager-controller`, `cluster-manager-placement-controller`, `cluster-manager-registration-controller`. Distinct from `open-cluster-management`.
+
+| Created
+| Always
+
+| Location
+| Hub
+
+| Add-On Safe
+| No
+|===
+
+`local-cluster`::
+
+|===
+| Field | Value
+
+| Owner
+| OCM registration framework / {acm-short}
+
+| Purpose
+| `ManagedCluster` namespace representing the hub cluster managing itself. The hub is both a hub and a managed cluster; `local-cluster` is the cluster namespace for that self-managed registration. Contains `ManagedCluster` activation resources for the hub. Only absent if `disableHubSelfManagement: true` is set on `MultiClusterHub`.
+
+| Created
+| Always (automatically during hub registration)
+
+| Location
+| Hub
+
+| Add-On Safe
+| No -- do not place custom configurations here unless specifically overriding self-management behavior.
+|===
+
+`open-cluster-management-global-set`::
+
+|===
+| Field | Value
+
+| Owner
+| OCM placement framework / `MultiClusterHub` operator / {acm-short}
+
+| Purpose
+| Namespace for the global `ManagedClusterSet` and its `Placement` resources. {acm-short} pre-creates this namespace with the correct `ManagedClusterSetBinding`. Also used by features like `RightSizingRecommendation` analytics engine to bind generated policies to cluster sets globally.
+
+| Created
+| Always (created by `MultiClusterHub` on install)
+
+| Location
+| Hub
+
+| Add-On Safe
+| No
+|===
+
+[#core-managed-namespaces]
+=== Managed cluster foundation
+
+`open-cluster-management-agent`::
+
+|===
+| Field | Value
+
+| Owner
+| OCM (`Klusterlet` operator)
+
+| Purpose
+| Default namespace for the klusterlet on managed clusters. Hosts the `registration-agent` and `work-agent` -- the two processes that connect a managed cluster to the hub. Also present on the hub for the `local-cluster` klusterlet. Establishes the connection back to the hub, receives requests, and applies cluster lifecycle operations.
+
+| Created
+| Always (when klusterlet is deployed to a cluster)
+
+| Location
+| Managed clusters (and hub, for the `local-cluster` klusterlet)
+
+| Add-On Safe
+| No
+|===
+
+`open-cluster-management-agent-addon`::
+
+|===
+| Field | Value
+
+| Owner
+| OCM (`Klusterlet` operator / add-on deployment)
+
+| Purpose
+| Default namespace for add-on agents running on managed clusters (for example, `application-manager`, `cert-policy-controller`, `work-manager`, `search-collector`). Individual add-ons can override this with their own namespace. Also present on the hub for `local-cluster` add-on agents.
+
+| Created
+| Always (unless `DisableAddonNamespace` is set on the `Klusterlet`)
+
+| Location
+| Managed clusters (and hub, for the `local-cluster` klusterlet)
+
+| Add-On Safe
+| Yes -- this is the recommended namespace for running add-on extensions on managed clusters.
+|===
+
+[#conditional-namespaces]
+== Conditional namespaces
+
+These namespaces are created only when specific features or add-ons are enabled.
+
+[#governance-observability-namespaces]
+=== Governance and observability
+
+`open-cluster-management-observability`::
+
+|===
+| Field | Value
+
+| Owner
+| {acm-short} (Multicluster Observability Operator)
+
+| Purpose
+| Hosts the observability stack: Thanos Querier, Thanos Receive/Compact/Rule/Store, Grafana, `AlertManager`, and the observability controller. Houses object storage secrets. Requires an S3-compatible secret for storage.
+
+| Created
+| Conditional -- when `MultiClusterObservability` CR is applied
+
+| Location
+| Hub
+
+| Trigger
+| `MultiClusterObservability` CR
+
+| Add-On Safe
+| No
+|===
+
+`open-cluster-management-addon-observability`::
+
+|===
+| Field | Value
+
+| Owner
+| {acm-short} (Observability add-on controller)
+
+| Purpose
+| Hub-side namespace for the observability add-on agent. Distinct from `open-cluster-management-observability` (which hosts the full stack); this namespace hosts the add-on agent that manages observability deployment across managed clusters.
+
+| Created
+| Conditional -- when observability is enabled
+
+| Location
+| Hub
+|===
+
+`open-cluster-management-policies`::
+
+|===
+| Field | Value
+
+| Owner
+| {acm-short} (Policy Framework / Policy Propagator)
+
+| Purpose
+| Namespace for policy-related hub-side resources. Policy CRs, bindings, and propagation controller state reside here. The `governance-policy-framework` and `config-policy-controller` reference this namespace. Manages security and configuration policies across the fleet.
+
+| Created
+| Conditional -- when policy features are enabled (enabled by default in most {acm-short} installs)
+
+| Location
+| Hub and Managed
+
+| Trigger
+| Governance enabled in `MultiClusterHub`
+|===
+
+`open-cluster-management-backup`::
+
+|===
+| Field | Value
+
+| Owner
+| {acm-short} (Cluster Backup Controller / {oadp} integration)
+
+| Purpose
+| Namespace for the {acm-short} hub backup and restore feature. Hosts the {oadp} operator, Velero pods, `DataProtectionApplication`, and backup schedules. Enables periodic hub backup to object storage.
+
+| Created
+| Conditional -- when `cluster-backup: true` is set in `MultiClusterHub` CR
+
+| Location
+| Hub
+
+| Trigger
+| Backup/Restore enabled in `MultiClusterHub`
+
+| Note
+| Requires the {oadp} operator to be installed separately before enabling.
+|===
+
+[#discovery-namespaces]
+=== Discovery
+
+`open-cluster-management-agent-addon-discovery`::
+
+|===
+| Field | Value
+
+| Owner
+| {acm-short} (Discovery add-on)
+
+| Purpose
+| Namespace for the Discovery add-on agent. The Discovery feature scans cloud provider APIs (AWS, Azure, GCP) to surface unmanaged {ocp-short} clusters for import.
+
+| Created
+| Conditional -- when the Discovery add-on is enabled
+
+| Location
+| Hub
+|===
+
+[#provisioning-namespaces]
+=== Provisioning and global scale
+
+`hive`::
+
+|===
+| Field | Value
+
+| Owner
+| {mce-short} ({ocp-short} Hive operator)
+
+| Purpose
+| Namespace for Hive, providing cluster provisioning, deprovisioning, and lifecycle management through `ClusterDeployment`, `ClusterPool`, and `ClusterClaim` CRs. Provisions and configures self-managed {ocp-short} clusters across AWS, GCP, Azure, vSphere, and other providers.
+
+| Created
+| Conditional -- {mce-short} bundles and installs the Hive operator
+
+| Location
+| Hub
+
+| Trigger
+| Hive provisioner enabled
+|===
+
+`hypershift`::
+
+|===
+| Field | Value
+
+| Owner
+| {mce-short} (HyperShift operator)
+
+| Purpose
+| Namespace for the HyperShift operator, which manages hosted control planes. The operator itself runs here; individual `HostedCluster` control planes are deployed into their own namespaces. Manages hyper-scale, containerized control planes.
+
+| Created
+| Conditional -- when hosted control planes feature is enabled through `hypershift-addon`
+
+| Location
+| Hub
+
+| Trigger
+| Hosted control planes enabled
+|===
+
+`multicluster-global-hub`::
+
+|===
+| Field | Value
+
+| Owner
+| {acm-short} (Multicluster Global Hub operator)
+
+| Purpose
+| Namespace for the Global Hub, aggregating status and policy compliance data from multiple {acm-short} hub clusters. Hosts Global Hub manager, Kafka/PostgreSQL operands, and `ManagedClusterMigration` resources. Manages Hub-of-Hubs topology.
+
+| Created
+| Conditional -- when Global Hub operator is installed and `MulticlusterGlobalHub` CR is applied
+
+| Location
+| Hub (the designated global hub cluster)
+
+| Trigger
+| Global Hub architecture deployed
+|===
+
+[#networking-gitops-namespaces]
+=== Networking and GitOps
+
+`submariner-operator`::
+
+|===
+| Field | Value
+
+| Owner
+| Submariner add-on (`stolostron/submariner-addon`)
+
+| Purpose
+| Namespace on managed clusters where Submariner networking components are deployed: `submariner-gateway` DaemonSet, `submariner-routeagent`, `submariner-lighthouse-agent`, and metrics exporters. Facilitates direct networking and service discovery across managed clusters.
+
+| Created
+| Conditional -- when Submariner add-on is enabled through `ManagedClusterAddOn`
+
+| Location
+| Managed clusters
+
+| Trigger
+| Multicluster networking enabled
+|===
+
+`openshift-gitops`::
+
+|===
+| Field | Value
+
+| Owner
+| {ocp-short} {gitops-short} operator (Argo CD)
+
+| Purpose
+| Namespace for the Argo CD instance used by the {acm-short} {gitops-short} integration. `ApplicationSets` are managed through the Argo CD instance. `GitOpsCluster` secrets and tokens linking managed clusters to Argo CD are populated here. Used for zero-touch provisioning and cluster lifecycle management through `PolicyGenerators`.
+
+| Created
+| Conditional -- the {acm-short} {gitops-short} add-on installs the {gitops-short} operator through {olm} subscription
+
+| Location
+| Hub and Managed
+
+| Trigger
+| ArgoCD integration enabled
+
+| Note
+| Owned by the {gitops-short} operator, not {acm-short} directly. {acm-short} triggers installation but does not reconcile this namespace.
+|===
+
+`openshift-gitops-operator`::
+
+|===
+| Field | Value
+
+| Owner
+| {ocp-short} {gitops-short} operator
+
+| Purpose
+| Namespace where the {gitops-short} operator itself runs -- separate from the Argo CD instance in `openshift-gitops`.
+
+| Created
+| Conditional -- {ocp-short} {gitops-short} operator installation
+
+| Location
+| Hub
+
+| Note
+| Owned by the {gitops-short} operator, not {acm-short}.
+|===
+
+[#dependency-namespaces]
+== Dependency namespaces
+
+These namespaces are not created by {acm-short} directly. They are created by their own operators. {acm-short} or {mce-short} might have triggered their installation.
+
+|===
+| Namespace | Owner | Triggered By | Location
+
+| `hive`
+| Hive operator
+| {mce-short} bundles and installs Hive
+| Hub
+
+| `hypershift`
+| HyperShift operator
+| {mce-short} enables hosted control planes feature
+| Hub
+
+| `openshift-gitops`
+| {gitops-short} operator (Argo CD)
+| {acm-short} {gitops-short} add-on installs through {olm}
+| Hub
+
+| `openshift-gitops-operator`
+| {gitops-short} operator
+| Same as above
+| Hub
+|===
+
+[#variable-namespaces]
+== Variable and pattern-based namespaces
+
+These are not fixed namespace names but patterns used in specific scenarios. They are generated dynamically by operational patterns.
+
+`<clusterset-name>-broker` (Submariner)::
+
+|===
+| Field | Value
+
+| Owner
+| Submariner operator
+
+| Purpose
+| The Submariner broker coordinates cross-cluster tunnel negotiation and endpoint discovery. Each Submariner-enabled `ManagedClusterSet` gets its own broker namespace on the hub. Holds `Endpoint` and `Cluster` custom resources for IP and routing metadata exchange.
+
+| Naming Pattern
+| `<clusterset-name>-broker` -- for example, `default-broker`, `august-ocp-clusters-broker`
+
+| Created
+| Conditional -- one per Submariner-enabled `ClusterSet`
+
+| Location
+| Hub (or dedicated Broker cluster)
+|===
+
+`<cluster-name>` (Per-Cluster namespaces)::
+
+|===
+| Field | Value
+
+| Owner
+| OCM registration framework
+
+| Purpose
+| Every imported or provisioned managed cluster gets a namespace on the hub matching its `ManagedCluster` name. Holds `ManifestWork` resources, add-on configurations, placement decisions, `ClusterDeployment` configurations, and import secrets. `local-cluster` is a special case for the hub self-registration.
+
+| Created
+| Always (one per registered managed cluster)
+
+| Location
+| Hub
+|===
+
+`clusters-<hosted-cluster-name>` (HyperShift)::
+
+|===
+| Field | Value
+
+| Owner
+| HyperShift operator
+
+| Purpose
+| Each `HostedCluster` control plane runs in its own namespace on the management cluster, typically prefixed with `clusters-` followed by the hosted cluster name.
+
+| Created
+| Conditional -- one per `HostedCluster`
+
+| Location
+| Hub (management cluster)
+|===
+
+`agent_installed_namespace` (Agent-Based Install)::
+
+|===
+| Field | Value
+
+| Owner
+| Agent install (bare metal discovery / Assisted Service)
+
+| Purpose
+| Used during bare-metal and Zero Touch Provisioning (ZTP) deployments. Holds `BareMetalHost` (BMH) configurations, `InfraEnv`, and `AgentClusterInstall` resources. The namespace is a variable in the install configuration, not a fixed name.
+
+| Created
+| Conditional -- agent-based installation only
+
+| Location
+| Hub / Managed cluster being installed
+|===
+
+`config-namespace` (`AddOnDeploymentConfig`)::
+
+|===
+| Field | Value
+
+| Owner
+| User-defined / Dynamic
+
+| Purpose
+| A generic placeholder referring to the namespace where `AddOnDeploymentConfig` and related configuration CRs are stored. User-defined when setting up add-on deployment configuration. Allows unique variable injection and node placement rules for specific fleets.
+
+| Created
+| User-defined
+
+| Location
+| Hub (and potentially managed clusters)
+|===
+
+[#master-reference-matrix]
+== Master reference matrix
+
+The following table provides a summary of all namespaces, their type, location, owner, and add-on safety.
+
+|===
+| Namespace | Type | Hub | Managed | Owner | Add-On Safe
+
+| `open-cluster-management`
+| Core
+| Yes
+| No
+| {acm-short}
+| No
+
+| `multicluster-engine`
+| Core
+| Yes
+| No
+| {mce-short}
+| No
+
+| `open-cluster-management-hub`
+| Core
+| Yes
+| No
+| OCM
+| No
+
+| `open-cluster-management-agent`
+| Core
+| No
+| Yes
+| OCM
+| No
+
+| `open-cluster-management-agent-addon`
+| Core
+| No
+| Yes
+| OCM
+| Yes
+
+| `local-cluster`
+| Core
+| Yes
+| No
+| {acm-short}
+| No
+
+| `open-cluster-management-global-set`
+| Core
+| Yes
+| No
+| {acm-short}
+| No
+
+| `open-cluster-management-observability`
+| Conditional
+| Yes
+| No
+| {acm-short}
+| No
+
+| `open-cluster-management-addon-observability`
+| Conditional
+| Yes
+| No
+| {acm-short}
+| No
+
+| `open-cluster-management-policies`
+| Conditional
+| Yes
+| Yes
+| {acm-short}
+| No
+
+| `open-cluster-management-backup`
+| Conditional
+| Yes
+| No
+| {acm-short}
+| No
+
+| `open-cluster-management-agent-addon-discovery`
+| Conditional
+| Yes
+| No
+| {acm-short}
+| No
+
+| `multicluster-global-hub`
+| Conditional
+| Yes
+| No
+| {acm-short}
+| No
+
+| `hive`
+| Conditional
+| Yes
+| No
+| {mce-short}
+| No
+
+| `hypershift`
+| Conditional
+| Yes
+| No
+| {mce-short}
+| No
+
+| `submariner-operator`
+| Conditional
+| No
+| Yes
+| Submariner
+| No
+
+| `openshift-gitops`
+| Conditional
+| Yes
+| Yes
+| {gitops-short} operator
+| Yes
+
+| `openshift-gitops-operator`
+| Conditional
+| Yes
+| No
+| {gitops-short} operator
+| No
+
+| `<clusterset-name>-broker`
+| Variable
+| Yes
+| No
+| Submariner
+| Yes
+
+| `agent_installed_namespace`
+| Variable
+| No
+| Yes
+| Agent Install
+| N/A
+
+| `config-namespace`
+| Variable
+| Yes
+| Yes
+| Dynamic
+| Yes
+
+| `<cluster-name>`
+| Variable
+| Yes
+| No
+| OCM
+| Varies
+
+| `clusters-<hosted-cluster-name>`
+| Variable
+| Yes
+| No
+| HyperShift
+| No
+|===
+
+[#reconciliation-warning]
+== Reconciliation warning
+
+The `MultiClusterHub` operator actively reconciles its namespaces. The reconciliation engine works as follows:
+
+. A developer adds a custom resource to a core namespace (for example, `open-cluster-management`).
+. The operator compares actual state to expected baseline.
+. The operator flags the resource as _foreign drift_ (an unrecognized entity).
+. The operator actively prunes and deletes the resource to restore its known state.
+
+*Important:* The `MultiClusterHub` operator defends its namespace. Never hardcode custom add-ons into core hub control plane namespaces. Use `open-cluster-management-agent-addon` on managed clusters for add-on extensions instead.
+
+.Additional resources
+
+* xref:../about/architecture.adoc#multicluster-architecture[Multicluster architecture]
+* xref:../install/adv_config_install.adoc#advanced-config-hub[MultiClusterHub advanced configuration]
+* xref:../add-ons/configure_klusterlet_addons.adoc#configure-klusterlet-addons[Configuring klusterlet add-ons]
