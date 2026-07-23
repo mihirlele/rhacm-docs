@@ -236,7 +236,7 @@ These namespaces are foundational to {mce-short} and {acm-short} and are always 
 
 These namespaces are created only when specific features or add-ons are enabled.
 
-[#governance-observability-namespaces]
+[#governance-bility-namespaces]
 === Governance and observability
 
 `open-cluster-management-observability`::
@@ -272,13 +272,13 @@ These namespaces are created only when specific features or add-ons are enabled.
 | {acm-short} (Observability add-on controller)
 
 | Purpose
-| Hub-side namespace for the observability add-on agent. Distinct from `open-cluster-management-observability` (which hosts the full stack); this namespace hosts the add-on agent that manages observability deployment across managed clusters.
+| Spoke-side namespace for the observability add-on agent. Distinct from `open-cluster-management-observability` (which hosts the full stack); this namespace hosts the add-on agent that manages observability deployment across managed clusters.
 
 | Created
 | Conditional -- when observability is enabled
 
 | Location
-| Hub
+| Managed
 |===
 
 `open-cluster-management-policies`::
