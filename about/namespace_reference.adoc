@@ -401,7 +401,7 @@ These namespaces are created only when specific features or add-ons are enabled.
 | {acm-short} (Multicluster Global Hub operator)
 
 | Purpose
-| Namespace for the Global Hub, aggregating status and policy compliance data from multiple {acm-short} hub clusters. Hosts Global Hub manager, Kafka/PostgreSQL operands, and `ManagedClusterMigration` resources. Manages Hub-of-Hubs topology.
+| Namespace for the Global Hub, aggregating status and policy compliance data from multiple {acm-short} hub clusters. Hosts the Global Hub operator, manager, inventory-api, SpiceDB, Grafana, and Kafka/PostgreSQL operands. Also contains `ManagedClusterMigration` resources. Manages Hub-of-Hubs topology.
 
 | Created
 | Conditional -- when Global Hub operator is installed and `MulticlusterGlobalHub` CR is applied
@@ -411,6 +411,30 @@ These namespaces are created only when specific features or add-ons are enabled.
 
 | Trigger
 | Global Hub architecture deployed
+|===
+
+`multicluster-global-hub-agent`::
+
+|===
+| Field | Value
+
+| Owner
+| {acm-short} (Multicluster Global Hub operator)
+
+| Purpose
+| Namespace for the Global Hub agent on managed hub clusters. Hosts the `multicluster-global-hub-agent` deployment, transport configuration secrets, and network policies. The agent synchronizes data between the global hub cluster and each managed hub cluster. Created by the Global Hub add-on framework when a `ManagedCluster` is labeled with `global-hub.open-cluster-management.io/deploy-mode`.
+
+| Created
+| Conditional -- when a managed hub cluster is imported into {global-hub} with the deploy-mode label
+
+| Location
+| Managed hub clusters
+
+| Trigger
+| `ManagedCluster` labeled with `global-hub.open-cluster-management.io/deploy-mode=default` or `hosted`
+
+| Add-On Safe
+| No
 |===
 
 [#networking-gitops-namespaces]
@@ -705,6 +729,13 @@ The following table provides a summary of all namespaces, their type, location, 
 | Conditional
 | Yes
 | No
+| {acm-short}
+| No
+
+| `multicluster-global-hub-agent`
+| Conditional
+| No
+| Yes
 | {acm-short}
 | No
 
