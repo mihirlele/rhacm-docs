@@ -28,7 +28,7 @@ Namespaces are owned by one of the three layers. The owner determines which oper
 | Owner | Description
 
 | {acm-short} (`MultiClusterHub`)
-| Namespaces owned and reconciled by the `MultiClusterHub` operator. Highly reconciled -- foreign resources are pruned.
+| Namespaces owned and reconciled by the `MultiClusterHub` operator. Tightly managed through server-side apply -- custom resources risk being overwritten.
 
 | {mce-short} (`MultiClusterEngine`)
 | Namespaces owned by the `MultiClusterEngine` operator. Provides foundational cluster lifecycle services.
@@ -96,7 +96,7 @@ These namespaces are foundational to {mce-short} and {acm-short} and are always 
 | No
 
 | Reconciliation
-| Highly reconciled. The `MultiClusterHub` operator defends this namespace -- any custom resource not recognized by the operator is flagged as foreign drift and actively pruned.
+| Highly reconciled. The `MultiClusterHub` operator uses server-side apply to continuously reconcile its Helm chart templates in this namespace. Resources with names that collide with operator-managed templates are overwritten. While the operator does not scan for and delete arbitrary foreign resources, the namespace is densely populated and tightly managed -- custom resources placed here risk being overwritten during upgrades or reconciliation cycles.
 |===
 
 `multicluster-engine`::
@@ -171,13 +171,13 @@ These namespaces are foundational to {mce-short} and {acm-short} and are always 
 | Field | Value
 
 | Owner
-| OCM placement framework / `MultiClusterHub` operator / {acm-short}
+| OCM (`ClusterManager` / registration-operator)
 
 | Purpose
-| Namespace for the global `ManagedClusterSet` and its `Placement` resources. {acm-short} pre-creates this namespace with the correct `ManagedClusterSetBinding`. Also used by features like `RightSizingRecommendation` analytics engine to bind generated policies to cluster sets globally.
+| Namespace for the global `ManagedClusterSet` and its `Placement` resources. Auto-created by the OCM `ClusterManager` as part of the built-in `global` `ManagedClusterSet` setup. Contains the `global` `Placement` and `ManagedClusterSetBinding` that MCE and {acm-short} add-ons reference for fleet-wide addon deployment (for example, `work-manager`, `cluster-proxy-addon`, `managed-serviceaccount`).
 
 | Created
-| Always (created by `MultiClusterHub` on install)
+| Always (auto-created by the OCM `ClusterManager` during {mce-short} startup)
 
 | Location
 | Hub
@@ -272,13 +272,13 @@ These namespaces are created only when specific features or add-ons are enabled.
 | {acm-short} (Observability add-on controller)
 
 | Purpose
-| Spoke-side namespace for the observability add-on agent. Distinct from `open-cluster-management-observability` (which hosts the full stack); this namespace hosts the add-on agent that manages observability deployment across managed clusters.
+| Namespace for the observability add-on agent on managed clusters. Distinct from `open-cluster-management-observability` (which hosts the full observability stack on the hub). This namespace hosts the metrics collector and endpoint observer agents that run on each managed cluster to forward metrics to the hub. Configured as the `SPOKE_NAMESPACE` in the observability operator.
 
 | Created
-| Conditional -- when observability is enabled
+| Conditional -- when observability is enabled and the add-on is deployed to managed clusters
 
 | Location
-| Managed
+| Managed clusters (and hub, for the `local-cluster` observability agent)
 |===
 
 `open-cluster-management-policies`::
@@ -287,19 +287,19 @@ These namespaces are created only when specific features or add-ons are enabled.
 | Field | Value
 
 | Owner
-| {acm-short} (Policy Framework / Policy Propagator)
+| {acm-short} (Policy Framework)
 
 | Purpose
-| Namespace for policy-related hub-side resources. Policy CRs, bindings, and propagation controller state reside here. The `governance-policy-framework` and `config-policy-controller` reference this namespace. Manages security and configuration policies across the fleet.
+| Namespace for policy-related resources. Used by add-on templates (such as MTV integrations) to deploy `Policy`, `PlacementBinding`, and related CRs. The core GRC components (`grc-policy-propagator`, `grc-policy-addon-controller`) run in the `open-cluster-management` namespace, not here. This namespace serves as a policy workspace for hub-side and managed-cluster policy resources.
 
 | Created
-| Conditional -- when policy features are enabled (enabled by default in most {acm-short} installs)
+| Conditional -- created when policy-based add-on templates reference it (not directly created by the `MultiClusterHub` operator)
 
 | Location
 | Hub and Managed
 
 | Trigger
-| Governance enabled in `MultiClusterHub`
+| Policy-based add-on templates deployed
 |===
 
 `open-cluster-management-backup`::
@@ -640,14 +640,14 @@ The following table provides a summary of all namespaces, their type, location, 
 
 | `open-cluster-management-agent`
 | Core
-| No
+| Yes
 | Yes
 | OCM
 | No
 
 | `open-cluster-management-agent-addon`
 | Core
-| No
+| Yes
 | Yes
 | OCM
 | Yes
@@ -663,7 +663,7 @@ The following table provides a summary of all namespaces, their type, location, 
 | Core
 | Yes
 | No
-| {acm-short}
+| OCM
 | No
 
 | `open-cluster-management-observability`
@@ -676,7 +676,7 @@ The following table provides a summary of all namespaces, their type, location, 
 | `open-cluster-management-addon-observability`
 | Conditional
 | Yes
-| No
+| Yes
 | {acm-short}
 | No
 
@@ -782,14 +782,14 @@ The following table provides a summary of all namespaces, their type, location, 
 [#reconciliation-warning]
 == Reconciliation warning
 
-The `MultiClusterHub` operator actively reconciles its namespaces. The reconciliation engine works as follows:
+The `MultiClusterHub` operator actively reconciles resources in its namespaces using server-side apply with the `multiclusterhub-operator` field manager. The reconciliation behavior works as follows:
 
-. A developer adds a custom resource to a core namespace (for example, `open-cluster-management`).
-. The operator compares actual state to expected baseline.
-. The operator flags the resource as _foreign drift_ (an unrecognized entity).
-. The operator actively prunes and deletes the resource to restore its known state.
+. The operator renders Helm chart templates for each enabled component.
+. Each template is applied with `Force: true` server-side apply, overwriting managed fields on any existing resource with the same name and kind.
+. Resources are tracked through `installer.name` and `installer.namespace` labels -- only labeled resources are managed during updates and deleted during uninstall.
+. Custom resources with names that collide with operator-managed templates are silently overwritten on the next reconciliation cycle.
 
-*Important:* The `MultiClusterHub` operator defends its namespace. Never hardcode custom add-ons into core hub control plane namespaces. Use `open-cluster-management-agent-addon` on managed clusters for add-on extensions instead.
+*Important:* While the operator does not scan for and delete arbitrary resources, custom resources placed in `open-cluster-management` risk being overwritten if their name matches an operator template. The namespace is densely managed and not designed for extension. Use `open-cluster-management-agent-addon` on managed clusters for add-on extensions instead.
 
 .Additional resources
 
