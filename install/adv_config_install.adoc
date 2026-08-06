@@ -4,7 +4,7 @@
 = _MultiClusterHub_ advanced configuration 
 
 [role="_abstract"]
-{acm} is installed by using the `MultiClusterHub` operator, which deploys all of the required components. Some of the listed components are enabled by default. If a component is _disabled_, that resource is not deployed to the cluster until it is enabled. 
+{acm} is installed by using the `MultiClusterHub` operator, which deploys all of the required components. Some of the listed components are enabled by default. If a component is _disabled_, that resource is not deployed to the cluster until it is enabled. For a complete reference of all namespaces created by {acm-short}, {mce-short}, and OCM, see xref:../about/namespace_reference.adoc#namespace-reference[Namespace reference].
 
 * Deployed components
 
