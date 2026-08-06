@@ -30,3 +30,17 @@ The {global-hub} agent runs on the managed hub clusters. It synchronizes the dat
 == The {global-hub} visualizations
 
 Grafana runs on the {global-hub} cluster as the main service for {global-hub} visualizations. The PostgreSQL data collected by the Global Hub Manager is its default DataSource. By exposing the service using the route called `multicluster-global-hub-grafana`, you can access the {global-hub} Grafana dashboards by accessing the console.
+
+[#global-hub-namespace-considerations]
+== Namespace considerations for {global-hub}-managed hubs
+
+When a hub cluster is managed by the {global-hub}, the add-on agent namespace wiring can behave differently than on a standalone hub. On {global-hub}-managed hubs, add-on agents might deploy to the `open-cluster-management-agent-addon` namespace instead of the namespace specified in the add-on `AddOnDeploymentConfig`. This is because the {global-hub} agent uses `ManifestWork` to distribute add-on configurations to managed hubs, and the `ManifestWork` might not honor the `agentInstallNamespace` setting under certain conditions.
+
+*Important:* This namespace wiring issue was observed on {acm-short} 2.15.0 and is resolved in {acm-short} 2.17 and later. If you are running an earlier version, verify that your add-on agents are deployed to their intended namespaces after importing a hub cluster into the {global-hub}.
+
+If your add-on agents are deployed to `open-cluster-management-agent-addon` instead of their intended namespace, you can apply the following workaround:
+
+. Allow the agent pod to run in the `open-cluster-management-agent-addon` namespace.
+. Manually create the intended namespace along with the required `ServiceAccount` and RBAC resources by using custom templates or Helm chart overrides.
+
+For a complete reference of all namespaces, their ownership, and add-on safety, see xref:../about/namespace_reference.adoc#namespace-reference[Namespace reference].
