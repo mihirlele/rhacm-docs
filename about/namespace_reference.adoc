@@ -22,19 +22,22 @@ For more information about the overall architecture, see xref:../about/architect
 
 == Namespace ownership
 
-Namespaces are owned by one of the three layers. The owner determines which operator reconciles the namespace and whether foreign resources are tolerated.
+Namespaces are owned by a platform layer or by a dependency operator that {acm-short} or {mce-short} triggers. The owner determines which operator reconciles the namespace and whether foreign resources are tolerated.
 
 |===
 | Owner | Description
 
 | {acm-short} (`MultiClusterHub`)
-| Namespaces owned and reconciled by the `MultiClusterHub` operator. Tightly managed through server-side apply -- custom resources risk being overwritten.
+| Namespaces owned and reconciled by the `MultiClusterHub` operator. Tightly managed through server-side apply -- resources with names that collide with operator-managed templates risk being overwritten.
 
 | {mce-short} (`MultiClusterEngine`)
 | Namespaces owned by the `MultiClusterEngine` operator. Provides foundational cluster lifecycle services.
 
 | OCM
 | Namespaces owned by the upstream OCM framework (`ClusterManager`, `Klusterlet`, add-on framework).
+
+| Dependency operators
+| Namespaces owned by operators that {acm-short} or {mce-short} triggers but does not directly reconcile. Includes Hive, HyperShift, Submariner, {gitops-short}, and the Agent-Based Install service. These operators manage their own namespaces independently.
 |===
 
 The following terms are used throughout this reference:
@@ -43,7 +46,7 @@ The following terms are used throughout this reference:
 | Term | Meaning
 
 | Always
-| Created on every {acm-short} or {mce-short} installation.
+| Created by default on every {acm-short} or {mce-short} installation. Some namespaces marked Always have opt-out conditions documented in their individual entries (for example, `local-cluster` is absent when `disableHubSelfManagement` is set).
 
 | Conditional
 | Created only when a specific feature or add-on is enabled.
@@ -222,7 +225,7 @@ These namespaces are foundational to {mce-short} and {acm-short} and are always 
 | Default namespace for add-on agents running on managed clusters (for example, `application-manager`, `cert-policy-controller`, `work-manager`, `search-collector`). Individual add-ons can override this with their own namespace. Also present on the hub for `local-cluster` add-on agents.
 
 | Created
-| Always (unless `DisableAddonNamespace` is set on the `Klusterlet`)
+| Always (unless the klusterlet operator is started with the `--disable-default-addon-namespace` flag, which is not exposed through the `Klusterlet` CR by default)
 
 | Location
 | Managed clusters (and hub, for the `local-cluster` klusterlet)
@@ -494,13 +497,13 @@ These namespaces are created only when specific features or add-ons are enabled.
 | {ocp-short} {gitops-short} operator
 
 | Purpose
-| Namespace where the {gitops-short} operator itself runs -- separate from the Argo CD instance in `openshift-gitops`.
+| Namespace where the {gitops-short} operator itself runs -- separate from the Argo CD instance in `openshift-gitops`. Deployed on both the hub and managed clusters where the {gitops-short} add-on is enabled.
 
 | Created
 | Conditional -- {ocp-short} {gitops-short} operator installation
 
 | Location
-| Hub
+| Hub and Managed
 
 | Note
 | Owned by the {gitops-short} operator, not {acm-short}.
@@ -527,12 +530,12 @@ These namespaces are not created by {acm-short} directly. They are created by th
 | `openshift-gitops`
 | {gitops-short} operator (Argo CD)
 | {acm-short} {gitops-short} add-on installs through {olm}
-| Hub
+| Hub and Managed
 
 | `openshift-gitops-operator`
 | {gitops-short} operator
 | Same as above
-| Hub
+| Hub and Managed
 |===
 
 [#variable-namespaces]
@@ -606,13 +609,13 @@ These are not fixed namespace names but patterns used in specific scenarios. The
 | Agent install (bare metal discovery / Assisted Service)
 
 | Purpose
-| Used during bare-metal and Zero Touch Provisioning (ZTP) deployments. Holds `BareMetalHost` (BMH) configurations, `InfraEnv`, and `AgentClusterInstall` resources. The namespace is a variable in the install configuration, not a fixed name.
+| Used during bare-metal and Zero Touch Provisioning (ZTP) deployments. Holds `BareMetalHost` (BMH) configurations, `InfraEnv`, and `AgentClusterInstall` resources on the hub cluster. The namespace is a variable in the install configuration, not a fixed name. In hub-managed deployments, these resources reside in the managed cluster namespace on the hub.
 
 | Created
 | Conditional -- agent-based installation only
 
 | Location
-| Hub / Managed cluster being installed
+| Hub (management cluster)
 |===
 
 `config-namespace` (`AddOnDeploymentConfig`)::
@@ -770,7 +773,7 @@ The following table provides a summary of all namespaces, their type, location, 
 | `openshift-gitops-operator`
 | Conditional
 | Yes
-| No
+| Yes
 | {gitops-short} operator
 | No
 
@@ -783,8 +786,8 @@ The following table provides a summary of all namespaces, their type, location, 
 
 | `agent_installed_namespace`
 | Variable
-| No
 | Yes
+| No
 | Agent Install
 | N/A
 
