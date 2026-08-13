@@ -250,6 +250,13 @@ yq --in-place -y 'del(.metadata.ownerReferences)' AgentClusterInstall.yaml
 ----
 yq --in-place -y 'del(.metadata.ownerReferences)' AdminKubeconfigSecret.yaml
 ----
++
+.. `Agent` (all Agent CRs associated with the cluster)
++
+[source,bash]
+----
+yq --in-place -y 'del(.metadata.ownerReferences)' agents.yaml
+----
 
 . Detach the managed cluster from the source hub cluster by running the following command. Replace values where needed:
 
