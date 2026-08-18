@@ -4,7 +4,7 @@
 = Migrating managed clusters with {global-hub}
 
 [role="_abstract"]
-*Technology Preview:* You can access the Managed Cluster Migration feature in {global-hub} 1.5. You can migrate managed clusters from one {acm-short} hub cluster to another and across versions, for example, from {acm-short} 2.13 to {acm-short} 2.14.
+You can migrate managed clusters from one {acm-short} hub cluster to another using the Managed Cluster Migration feature. This feature is supported across versions, for example, migrating from {acm-short} 2.13 to {acm-short} 2.14.
 
 *Required access:* Cluster administrator
 
