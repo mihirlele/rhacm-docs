@@ -26,6 +26,8 @@ Velero does not copy the contents of a persistent volume, so the {global-hub} da
 
 The `acm-hub-pvc-backup` policies are part of the community policy collection. They are not installed with {acm-short}. You install them, and you create the ConfigMap and secret that they read. See link:https://github.com/open-cluster-management-io/policy-collection/tree/main/community/CM-Configuration-Management/acm-hub-pvc-backup[acm-hub-pvc-backup].
 
+For background on how VolSync copies a persistent volume to a restic repository, see xref:../volsync/volsync_restic.adoc#restic-backup-volsync[Configure a Restic backup].
+
 [#global-hub-backup-repository]
 == Repository paths
 
@@ -37,7 +39,7 @@ Keep the VolSync repository path separate from the Velero prefix. The VolSync po
 The two data sets are restored in separate steps, and the order is required. Velero does not overwrite a persistent volume claim that already exists, and the {global-hub} custom resource does not start until the restored PostgreSQL volume is available.
 
 . The passive restore restores the credentials backup and the resources backup, and skips the managed cluster activation data. The credentials backup contains the ConfigMaps that the VolSync policies created on the active hub cluster, which the destination policy reads.
-. The `acm-hub-pvc-backup-destination` policy creates a VolSync `ReplicationDestination` for the PostgreSQL volume. VolSync copies the data into a new persistent volume claim.
+. The `acm-hub-pvc-backup-destination` policy creates a VolSync `ReplicationDestination` for the PostgreSQL volume. VolSync copies the data into a new persistent volume claim. See xref:../volsync/volsync_restic_restore.adoc#restore-restic-backup[Restore a Restic backup].
 . The activation restore restores the managed cluster activation data, which includes the `MulticlusterGlobalHub` custom resource. The {global-hub} pods start and use the restored volume.
 
 .Next steps
@@ -50,4 +52,6 @@ The two data sets are restored in separate steps, and the order is required. Vel
 
 * xref:../backup_restore/backup_intro.adoc#backup-intro[Backup and restore]
 * xref:../backup_restore/backup_arch_activation.adoc#backup-arch-activation[Resources restored at managed cluster activation time]
+* xref:../volsync/volsync_restic.adoc#restic-backup-volsync[Configure a Restic backup]
+* xref:../volsync/volsync_restic_restore.adoc#restore-restic-backup[Restore a Restic backup]
 * link:https://github.com/open-cluster-management-io/policy-collection/tree/main/community/CM-Configuration-Management/acm-hub-pvc-backup[acm-hub-pvc-backup]
