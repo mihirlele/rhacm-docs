@@ -1,0 +1,164 @@
+:_mod-docs-content-type: PROCEDURE
+
+[#global-hub-backup-active]
+= Backing up {global-hub} on the active hub cluster
+
+[role="_abstract"]
+To back up {global-hub}, you enable the {acm-short} backup schedules and install the `acm-hub-pvc-backup` policies that copy the built-in PostgreSQL persistent volume. The {global-hub} custom resource is protected by the {acm-short} backup, and the PostgreSQL data is protected by VolSync.
+
+.Prerequisites
+
+* The {acm-short} backup and restore component is enabled on the hub cluster, and a `BackupSchedule` resource is in the `Enabled` phase. See xref:../backup_restore/backup_schedule.adoc#using-backup-restore[Schedule backups].
+* The `DataProtectionApplication` resource provides a `BackupStorageLocation` resource that is in the `Available` phase. See xref:../backup_restore/backup_install_dpa.adoc#dr4hub-install-dpa[Create a _DataProtectionApplication_ resource].
+* The storage driver that provides the PostgreSQL volume supports Container Storage Interface (CSI) volume snapshots.
+* You have a local copy of the `acm-hub-pvc-backup` policy files from the community policy collection.
+
+.Procedure
+
+. Label the built-in PostgreSQL persistent volume claim so that the policies select it by running the following command:
++
+[source,bash]
+----
+oc label pvc postgresdb-multicluster-global-hub-postgresql-0 -n multicluster-global-hub cluster.open-cluster-management.io/backup-hub-pvc=global-hub
+----
++
+The value of the label can be any string. The policies select the persistent volume claim by the label key.
+
+. Create the `hub-pvc-backup` ConfigMap in the `open-cluster-management-backup` namespace to define the `ReplicationSource` configuration:
++
+[source,yaml]
+----
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hub-pvc-backup
+  namespace: open-cluster-management-backup
+  labels:
+    cluster.open-cluster-management.io/backup: cluster-activation
+data:
+  trigger_schedule: "0 */6 * * *"
+  copyMethod: Snapshot
+  pruneIntervalDays: "14"
+  retain_last: "5"
+  storageClassName: <postgres-storage-class>
+  volumeSnapshotClassName: <postgres-snapshot-class>
+----
++
+`trigger_schedule` is required and must be a cron expression. If the value is empty, VolSync rejects the `ReplicationSource` with `Invalid value: ""`.
++
+`copyMethod` defaults to `Snapshot` when the key is omitted. The `storageClassName` and `volumeSnapshotClassName` values must be the storage class and the volume snapshot class that can snapshot the PostgreSQL volume. On a hub cluster that uses logical volume manager storage (LVMS) or TopoLVM, use the volume snapshot class of the node-local storage class that provides the PostgreSQL volume.
++
+You can override the values for one volume with a ConfigMap named `hub-pvc-backup-<pvc-namespace>-<pvc-name>` in the `open-cluster-management-backup` namespace.
+
+. Create the `acm-hub-pvc-backup-restic-secret` secret in the `open-cluster-management-backup` namespace so that the policies can reach the restic repository:
++
+[source,yaml]
+----
+apiVersion: v1
+kind: Secret
+metadata:
+  name: acm-hub-pvc-backup-restic-secret
+  namespace: open-cluster-management-backup
+  labels:
+    cluster.open-cluster-management.io/backup: cluster-activation
+type: Opaque
+stringData:
+  RESTIC_REPOSITORY: s3:<object-store-url>/<bucket>/volsync
+  RESTIC_PASSWORD: <restic-password>
+  AWS_ACCESS_KEY_ID: <access-key-id>
+  AWS_SECRET_ACCESS_KEY: <secret-access-key>
+  AWS_DEFAULT_REGION: <region>
+----
++
+The policies require the `RESTIC_REPOSITORY` key. If the key is missing, the source policy template stops at `base64dec` with the error `invalid value; expected string`. The policies read the value, append `/<pvc-namespace>-<pvc-name>`, and write the result to a per-volume secret. Every other key is copied to the per-volume secret unchanged.
++
+Set the keys from the backup location that the hub cluster already uses. Do not create a second set of credentials for VolSync:
+
+* `RESTIC_REPOSITORY`: Enter `s3:<s3Url of the BackupStorageLocation resource>/<bucket>/volsync`.
+* `RESTIC_PASSWORD`: Enter the value of the `repository-password` key in the `velero-repo-credentials` secret in the `open-cluster-management-backup` namespace. The passive hub cluster must use the same password to read the repository.
+* `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_DEFAULT_REGION`: Enter the values from the `cloud-credentials` secret that the `DataProtectionApplication` resource uses.
+
+. Install the policies for the active hub cluster by running the following commands from the local copy of the policy files:
++
+[source,bash]
+----
+oc apply -f acm-hub-pvc-placement.yaml
+oc apply -f acm-hub-pvc-backup-policyset.yaml
+oc apply -f acm-hub-pvc-backup-config.yaml
+oc apply -f acm-hub-pvc-backup-source.yaml
+----
++
+The placement selects `local-cluster` and any managed cluster that has the `is-hub=true` label. The `acm-hub-pvc-backup-config` policy installs VolSync and becomes `Compliant` when the ConfigMap and secret exist. The `acm-hub-pvc-backup-source` policy runs only after the config policy is `Compliant`.
+
+[#global-hub-backup-active-verify]
+.Verification
+
+. Verify that both policies are `Compliant` by running the following command:
++
+[source,bash]
+----
+oc get policy -n open-cluster-management-backup acm-hub-pvc-backup-config acm-hub-pvc-backup-source
+----
+
+. Verify that the source policy created the `ReplicationSource` and that it reports a successful mover run by running the following commands:
++
+[source,bash]
+----
+oc get replicasource -n multicluster-global-hub postgresdb-multicluster-global-hub-postgresql-0
+oc get replicasource -n multicluster-global-hub postgresdb-multicluster-global-hub-postgresql-0 -o jsonpath='{.status.latestMoverStatus.result}{"\n"}'
+----
++
+A successful run reports `Successful`. The source policy reports itself as not compliant when the mover run reports `Failed`.
++
+*Note:* `WaitingForSchedule` means that the cron schedule has not triggered the next run. It does not mean that a copy is still in progress.
+
+[#global-hub-backup-active-created]
+== What the policies create
+
+On the active hub cluster, the policies create the following resources:
+
+*.Resources created by the `acm-hub-pvc-backup` policies on the active hub cluster
+|===
+| Resource | Namespace | Description
+
+| `ReplicationSource` named `postgresdb-multicluster-global-hub-postgresql-0`
+| `multicluster-global-hub`
+| Copies the PostgreSQL volume to the restic repository at the configured schedule.
+
+| Secret `postgresdb-multicluster-global-hub-postgresql-0-acm-pvc-restic`
+| `multicluster-global-hub`
+| A copy of the restic secret with the per-volume `RESTIC_REPOSITORY` path.
+
+| ConfigMap `hub-pvc-backup-postgresdb-multicluster-global-hub-postgresql-0`
+| `multicluster-global-hub`
+| Records the storage class, capacity, and access mode that the restore hub cluster uses to create the persistent volume claim.
+
+| ConfigMap `hub-pvc-backup-pvcs`
+| `open-cluster-management-backup`
+| Lists the volumes to restore, in the form `<pvc-namespace>#<pvc-name>`. The destination policy reads this ConfigMap on the passive hub cluster.
+|===
+
+[#global-hub-backup-active-object-store]
+== Mover cannot reach the object store
+
+A mover pod that cannot reach the restic repository fails `restic init` with `dial tcp <repository>:9000: i/o timeout`. The `multicluster-global-hub` namespace has a default deny network policy, so the mover pod must be selected by a network policy that allows egress to the repository address and TCP port. When the VolSync API is installed, the {global-hub} operator creates a policy that allows this egress for pods that carry the `app.kubernetes.io/created-by: volsync` label. On a hub cluster where that policy is not created, add an egress rule for the repository address and port, selected by the same label.
+
+[#global-hub-backup-active-lvm]
+== Node-local storage
+
+TopoLVM (`provisioner: topolvm.io`, `volumeBindingMode: WaitForFirstConsumer`) pins the source volume to one node with the `topology.topolvm.io/node` label. The snapshot clone and the cache volume use the same node. The `acm-hub-pvc-backup` template does not set `spec.restic.moverAffinity`, so the scheduler can place the mover pod on a node that does not own the snapshot. The pod stays `Pending` with the following message:
+
+[source,text]
+----
+0/3 nodes didn't match PersistentVolume node affinity
+----
+
+The `ReplicationSource` must carry a `moverAffinity` rule for `topology.topolvm.io/node` in the policy template. The source policy uses `complianceType: mustonlyhave`, so an affinity rule that you add to the live `ReplicationSource` only is removed the next time the policy enforces.
+
+After the template renders the affinity rule, delete the stuck mover pod and the cache persistent volume claim that bound to the wrong node. Do not delete the `ReplicationSource`. Deleting the `ReplicationSource` cancels the copy, and VolSync then reports `WaitingForSchedule` instead of retrying.
+
+.Additional resources
+
+* xref:../backup_restore/backup_validate.adoc#backup-validation-using-a-policy[Backup and restore configuration validation]
+* xref:../global_hub/global_hub_backup.adoc#global-hub-backup[Backup and restore for {global-hub}]
+* xref:../global_hub/global_hub_backup_restore_passive.adoc#global-hub-backup-restore-passive[Restoring {global-hub} on the passive hub cluster]

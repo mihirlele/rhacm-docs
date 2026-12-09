@@ -1,0 +1,127 @@
+:_mod-docs-content-type: PROCEDURE
+
+[#global-hub-backup-restore-passive]
+= Restoring {global-hub} on the passive hub cluster
+
+[role="_abstract"]
+To recover {global-hub} after a hub cluster failure, restore the backup on a passive hub cluster in two steps. First, restore the credentials and resources backups so that VolSync restores the built-in PostgreSQL volume. Then, restore the managed cluster activation data so that the {global-hub} custom resource starts against the restored volume.
+
+.Prerequisites
+
+* {acm-short} is installed on the passive hub cluster, and the backup and restore component is enabled.
+* The {global-hub} operator is installed on the passive hub cluster, but the `MulticlusterGlobalHub` custom resource is not created. The custom resource is restored from the backup.
+* The passive hub cluster can reach the bucket that the active hub cluster used, or a copy of that bucket. To read the volume from a different location, you can create an optional secret as described in link:https://github.com/open-cluster-management-io/policy-collection/tree/main/community/CM-Configuration-Management/acm-hub-pvc-backup#restoring-snapshots-from-a-different-location[Restoring snapshots from a different location].
+* No `BackupSchedule` resource is running on the passive hub cluster. The destination policy does not create the `ReplicationDestination` while a backup schedule creates backup resources for it.
+* You have a local copy of the `acm-hub-pvc-backup` policy files from the community policy collection.
+
+.Procedure
+
+. Verify that the PostgreSQL persistent volume claim does not exist on the passive hub cluster by running the following command:
++
+[source,bash]
+----
+oc get pvc -n multicluster-global-hub postgresdb-multicluster-global-hub-postgresql-0
+----
++
+The command must return `NotFound`. VolSync does not overwrite a persistent volume claim that already exists. If the claim exists and is `Bound`, the destination policy deletes the `ReplicationDestination` and does not restore the volume.
++
+If the claim exists, remove it before you create the restore resource. The {global-hub} operator creates the claim while the `MulticlusterGlobalHub` custom resource exists, so the custom resource must not exist on the passive hub cluster.
+
+. Install the policies for the passive hub cluster by running the following commands from the local copy of the policy files:
++
+[source,bash]
+----
+oc apply -f acm-hub-pvc-placement.yaml
+oc apply -f acm-hub-pvc-backup-policyset.yaml
+oc apply -f acm-hub-pvc-backup-config.yaml
+oc apply -f acm-hub-pvc-backup-destination.yaml
+----
++
+Do not install the `acm-hub-pvc-backup-source.yaml` policy on the passive hub cluster. Only one hub cluster runs the source policy.
++
+The `acm-hub-pvc-backup-config` policy becomes `Compliant` after the credentials restore brings the `hub-pvc-backup` ConfigMap and the `acm-hub-pvc-backup-restic-secret` secret to the passive hub cluster. The destination policy runs only after the config policy is `Compliant`.
+
+. Create the restore resource that restores the credentials and resources backups:
++
+[source,yaml]
+----
+apiVersion: cluster.open-cluster-management.io/v1beta1
+kind: Restore
+metadata:
+  name: restore-global-hub-passive
+  namespace: open-cluster-management-backup
+spec:
+  cleanupBeforeRestore: None
+  veleroManagedClustersBackupName: skip
+  veleroCredentialsBackupName: latest
+  veleroResourcesBackupName: latest
+----
++
+`cleanupBeforeRestore` must be `None`. The cleanup options remove hub cluster resources that are not part of the backup. The `ReplicationDestination` and the restored PostgreSQL persistent volume claim are created on the passive hub cluster after the restore starts, so they are not part of the backup.
++
+`None` is case-sensitive. The value `none` is invalid, and the restore ends with `FinishedWithErrors` and the message `invalid CleanupBeforeRestore value : none`.
+
+. Verify that VolSync restored the PostgreSQL volume by running the following commands:
++
+[source,bash]
+----
+oc get replicadestination -n multicluster-global-hub
+oc get pvc -n multicluster-global-hub postgresdb-multicluster-global-hub-postgresql-0 -o jsonpath='{.status.phase}{"\n"}'
+----
++
+The persistent volume claim reports `Bound`, and its `spec.dataSource` names the `ReplicationDestination` that the policy created. A restore that stops before this step does not continue to the activation step. See xref:../global_hub/global_hub_backup_troubleshoot.adoc#global-hub-backup-troubleshoot[Troubleshooting a {global-hub} restore].
+
+. Create the restore resource that restores the managed cluster activation data, which includes the `MulticlusterGlobalHub` custom resource:
++
+[source,yaml]
+----
+apiVersion: cluster.open-cluster-management.io/v1beta1
+kind: Restore
+metadata:
+  name: restore-global-hub-activate
+  namespace: open-cluster-management-backup
+spec:
+  cleanupBeforeRestore: None
+  veleroManagedClustersBackupName: latest
+  veleroCredentialsBackupName: skip
+  veleroResourcesBackupName: skip
+----
+
+. Verify that {global-hub} is running by running the following commands:
++
+[source,bash]
+----
+oc get multiclusterglobalhub -n multicluster-global-hub
+oc rollout status statefulset/multicluster-global-hub-postgresql -n multicluster-global-hub
+----
+
+[#global-hub-backup-restore-passive-order]
+== Restore order
+
+The two restore resources are not interchangeable. The following resources are restored by each step:
+
+*.Resources restored in each step
+|===
+| Step | Restore data | Result
+
+| 1
+| Credentials and resources
+| The `hub-pvc-backup-pvcs` ConfigMap is restored. The destination policy creates a `ReplicationDestination` for the PostgreSQL volume, and VolSync writes the data into a new persistent volume claim.
+
+| 2
+| Managed cluster activation data
+| The `MulticlusterGlobalHub` custom resource is restored. The {global-hub} pods start and use the restored volume.
+|===
+
+The `hub-pvc-backup-pvcs` ConfigMap is labeled with `cluster.open-cluster-management.io/backup: cluster-activation`. ConfigMaps and secrets with this label are backed up by the credentials backup, which is why the destination policy reads them in the first step.
+
+[#global-hub-backup-restore-passive-resize]
+== Change the restored volume size
+
+The destination policy creates the persistent volume claim with the capacity and storage class that the active hub cluster recorded. To change these values on the passive hub cluster, create a `hub-pvc-restore` ConfigMap in the `open-cluster-management-backup` namespace before you create the restore resource. You can override the values for one volume with a ConfigMap named `hub-pvc-restore-<pvc-namespace>-<pvc-name>`.
+
+.Additional resources
+
+* xref:../backup_restore/backup_restore_activation.adoc#restore-activation-resources[Restore activation resources]
+* xref:../global_hub/global_hub_backup.adoc#global-hub-backup[Backup and restore for {global-hub}]
+* xref:../global_hub/global_hub_backup_troubleshoot.adoc#global-hub-backup-troubleshoot[Troubleshooting a {global-hub} restore]

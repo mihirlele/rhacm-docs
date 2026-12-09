@@ -1,16 +1,53 @@
 :_mod-docs-content-type: CONCEPT
 
 [#global-hub-backup]
-= Backup for {global-hub} (Technology Preview)
+= Backup and restore for {global-hub} (Technology Preview)
 
 [role="_abstract"]
-Use {global-hub} with {acm-short} backup and restore features for recovery solutions and to access basic resources. To learn more about how these features help you, see _backup and restore_. 
+A {global-hub} backup contains two independent copies of data. The {acm-short} backup and restore component writes the {global-hub} custom resource and its supporting resources by using Velero. VolSync writes the built-in PostgreSQL persistent volume by using the `acm-hub-pvc-backup` policies. You restore both copies on a passive hub cluster in a defined order before the {global-hub} custom resource starts.
 
-{global-hub} also supports backup `postgres pvc` by using the `acm-hub-pvc-backup`. To ensure your {global-hub} can support the backup `postgres pvc`, you must have the current version of VolSync and {acm-short}. For detailed steps on backing up your data, see _acm-hub-pvc-backup_. 
+[#global-hub-backup-data-sets]
+== Backup data sets
 
-If you need to restore your {global-hub} cluster, see _Backup and restore_. Install the {global-hub} operator but do not create the {global-hub} custom resource (CR) because the CR is automatically restored.
+Velero does not copy the contents of a persistent volume, so the {global-hub} database is backed up separately from the resources that Velero protects. The following table describes what each component protects and where the backup is stored:
+
+.{global-hub} backup data sets
+|===
+| Data | Backed up by | Stored in
+
+| The `MulticlusterGlobalHub` custom resource, managed cluster import secrets, policies, placements, applications, and the resources that the `cluster.open-cluster-management.io/backup: cluster-activation` label selects
+| The `BackupSchedule` resource and the Velero instance that the OADP `DataProtectionApplication` resource provides
+| The bucket and prefix that the `BackupStorageLocation` resource defines, for example `velero/hub-primary`
+
+| The built-in PostgreSQL data on the `postgresdb-multicluster-global-hub-postgresql-0` persistent volume claim in the `multicluster-global-hub` namespace
+| The `acm-hub-pvc-backup` policies, which create a VolSync `ReplicationSource` that uses the restic mover and a Container Storage Interface (CSI) volume snapshot
+| The `RESTIC_REPOSITORY` path that the `acm-hub-pvc-backup-restic-secret` secret defines
+|===
+
+The `acm-hub-pvc-backup` policies are part of the community policy collection. They are not installed with {acm-short}. You install them, and you create the ConfigMap and secret that they read.
+
+[#global-hub-backup-repository]
+== Repository paths
+
+Keep the VolSync repository path separate from the Velero prefix. The VolSync policies append `/<pvc-namespace>-<pvc-name>` to the value of `RESTIC_REPOSITORY`, so a shared prefix puts the two backup layouts in the same directory tree. Set `RESTIC_REPOSITORY` to a path that the `BackupStorageLocation` prefix does not contain.
+
+[#global-hub-backup-restore-order]
+== Restore order
+
+The two data sets are restored in separate steps, and the order is required. Velero does not overwrite a persistent volume claim that already exists, and the {global-hub} custom resource does not start until the restored PostgreSQL volume is available.
+
+. The passive restore restores the credentials backup and the resources backup, and skips the managed cluster activation data. The credentials backup contains the ConfigMaps that the VolSync policies created on the active hub cluster, which the destination policy reads.
+. The `acm-hub-pvc-backup-destination` policy creates a VolSync `ReplicationDestination` for the PostgreSQL volume. VolSync copies the data into a new persistent volume claim.
+. The activation restore restores the managed cluster activation data, which includes the `MulticlusterGlobalHub` custom resource. The {global-hub} pods start and use the restored volume.
+
+.Next steps
+
+* Back up {global-hub} on the active hub cluster. See xref:../global_hub/global_hub_backup_active.adoc#global-hub-backup-active[Backing up {global-hub} on the active hub cluster].
+* Restore {global-hub} on the passive hub cluster. See xref:../global_hub/global_hub_backup_restore_passive.adoc#global-hub-backup-restore-passive[Restoring {global-hub} on the passive hub cluster].
+* Troubleshoot a restore that does not complete. See xref:../global_hub/global_hub_backup_troubleshoot.adoc#global-hub-backup-troubleshoot[Troubleshooting a {global-hub} restore].
 
 .Additional resources
 
-* link:../backup_restore/backup_intro.adoc#backup-intro[Backup and restore]
-* link:https://github.com/open-cluster-management-io/policy-collection/tree/main/community/CM-Configuration-Management/acm-hub-pvc-backup[acm-hub-pvc-backup]  
+* xref:../backup_restore/backup_intro.adoc#backup-intro[Backup and restore]
+* xref:../backup_restore/backup_arch_activation.adoc#backup-arch-activation[Resources restored at managed cluster activation time]
+* link:https://github.com/open-cluster-management-io/policy-collection/tree/main/community/CM-Configuration-Management/acm-hub-pvc-backup[acm-hub-pvc-backup]

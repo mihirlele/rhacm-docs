@@ -1,0 +1,119 @@
+:_mod-docs-content-type: PROCEDURE
+
+[#global-hub-backup-troubleshoot]
+= Troubleshooting a {global-hub} restore
+
+[role="_abstract"]
+A {global-hub} restore can stop before the PostgreSQL volume is restored, or before the {global-hub} custom resource is restored. Use the restore status and the Velero log to find the object that a restore is waiting on, then remove the restore before you try again.
+
+[#global-hub-backup-troubleshoot-waiting]
+== Find the object that a restore is waiting on
+
+The restore resource creates one Velero restore for each backup type that you set to `latest`. Velero runs one restore at a time, so the other Velero restores have no status while the first one runs. The `lastMessage` field of the restore resource names the Velero restore that is running.
+
+.Procedure
+
+. Find the Velero restore that is running by running the following commands:
++
+[source,bash]
+----
+oc get restore.cluster.open-cluster-management.io -n open-cluster-management-backup
+oc get restore.velero.io -n open-cluster-management-backup
+----
++
+The credentials restore runs first. Its name starts with `acm-credentials-schedule-`.
+
+. Read the progress of the running Velero restore by running the following command:
++
+[source,bash]
+----
+oc get restore.velero.io -n open-cluster-management-backup <velero-restore-name> -o jsonpath='{.status.phase}{" "}{.status.progress.itemsRestored}{"/"}{.status.progress.totalItems}{"\n"}'
+----
+
+. Find the last object that Velero restored by running the following command:
++
+[source,bash]
+----
+oc logs -n open-cluster-management-backup deploy/velero | grep -E "Restored [0-9]+ item"
+----
++
+The `itemsRestored` count in the status matches the most recent `Restored N items` line in the log. The object that the restore is waiting on is the next one that Velero tries to restore.
+
+. Check for a namespace that is stuck in the `Terminating` phase by running the following commands:
++
+[source,bash]
+----
+oc get namespaces | grep Terminating
+oc get namespace <namespace-name> -o jsonpath='{range .status.conditions[*]}{.type}{"="}{.message}{"\n"}{end}'
+----
++
+Velero does not restore objects into a `Terminating` namespace. It waits until the namespace is gone so that it can create the namespace again. A credentials backup contains the secrets for the managed cluster namespaces, so the restore stops on the first `Terminating` namespace that it must recreate.
++
+A namespace stays in the `Terminating` phase when a resource in it has a finalizer that no controller removes. The following conditions identify the resource and the finalizer:
++
+* `NamespaceContentRemaining` lists the resources that remain in the namespace.
+* `NamespaceFinalizersRemaining` lists the finalizers that block the deletion.
+
+. Remove the blocking resource or the finalizer, and wait until the namespace is gone. Then create a new restore resource. A restore that is `InProgress` does not continue after the namespace is removed.
+
+[#global-hub-backup-troubleshoot-long-pause]
+== A restore that pauses between groups of items
+
+When the `kube-apiserver` on the passive hub cluster sets a high `min-request-timeout`, a Velero restore can pause for about an hour between groups of items. The Velero log stops after a `Restored N` line, or after `resource cannot be resolved via discovery` for a custom resource definition that is listed in `--restore-resource-priorities`.
+
+Set the following value in the `DataProtectionApplication` resource that provides Velero:
+
+[source,yaml]
+----
+spec:
+  configuration:
+    velero:
+      disableInformerCache: true
+----
+
+The Velero deployment gets the `--disable-informer-cache=true` argument, and the argument stays set across pod restarts. This setting does not resolve a restore that waits on a `Terminating` namespace.
+
+`oc rollout restart deploy/velero` does not replace the Velero process, because the OADP operator reconciles the deployment. Delete the Velero pod instead.
+
+If the Velero pod restarts while a Velero restore is `InProgress`, Velero marks that restore `Failed`. The restore resource then reports the phase `Error` and the `lastMessage` `Velero restore <name> has failed validation or encountered errors`, even when the `validationErrors`, `errors`, and `warnings` fields are empty.
+
+[#global-hub-backup-troubleshoot-remove]
+== Remove a restore that Velero does not finalize
+
+A restore resource that is not finalized blocks a new restore. Remove both the restore resource and the Velero restore that it created. Keep the `Backup`, `Schedule`, and `BackupStorageLocation` resources.
+
+.Procedure
+
+. Delete the restore resource and the Velero restore resources that it created by running the following commands:
++
+[source,bash]
+----
+oc delete restore.cluster.open-cluster-management.io restore-global-hub-passive -n open-cluster-management-backup
+oc delete restore.velero.io -n open-cluster-management-backup -l velero.io/backup-name
+----
+
+. If either object remains, remove the finalizer that blocks the deletion. Check the `metadata.finalizers` field of both objects:
++
+[source,bash]
+----
+oc get restore.cluster.open-cluster-management.io -n open-cluster-management-backup -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.metadata.finalizers}{"\n"}{end}'
+oc get restore.velero.io -n open-cluster-management-backup -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.metadata.finalizers}{"\n"}{end}'
+----
++
+The restore resource uses the `restores.cluster.open-cluster-management.io/finalizer` finalizer. A Velero restore also has a finalizer while the Velero controller is inside that restore. Remove the `metadata.finalizers` value from the object that remains.
+
+. Delete the Velero pod so that the controller leaves the old restore loop by running the following command:
++
+[source,bash]
+----
+oc delete pod -n open-cluster-management-backup -l component=velero
+----
++
+Wait until the replacement pod is `Ready` and no restore resources remain.
+
+. Create a new restore resource. See xref:../global_hub/global_hub_backup_restore_passive.adoc#global-hub-backup-restore-passive[Restoring {global-hub} on the passive hub cluster].
+
+.Additional resources
+
+* xref:../backup_restore/backup_restore_events.adoc#viewing-restore-events[View restore events]
+* xref:../global_hub/global_hub_backup.adoc#global-hub-backup[Backup and restore for {global-hub}]
