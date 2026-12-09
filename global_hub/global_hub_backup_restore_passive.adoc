@@ -12,7 +12,7 @@ To recover {global-hub} after a hub cluster failure, restore the backup on a pas
 * The {global-hub} operator is installed on the passive hub cluster, but the `MulticlusterGlobalHub` custom resource is not created. The custom resource is restored from the backup.
 * The passive hub cluster can reach the bucket that the active hub cluster used, or a copy of that bucket. To read the volume from a different location, you can create an optional secret as described in link:https://github.com/open-cluster-management-io/policy-collection/tree/main/community/CM-Configuration-Management/acm-hub-pvc-backup#restoring-snapshots-from-a-different-location[Restoring snapshots from a different location].
 * No `BackupSchedule` resource is running on the passive hub cluster. The destination policy does not create the `ReplicationDestination` while a backup schedule creates backup resources for it.
-* You have a local copy of the `acm-hub-pvc-backup` policy files from the community policy collection.
+* You have a local copy of the `acm-hub-pvc-backup` policy files from the community policy collection. See link:https://github.com/open-cluster-management-io/policy-collection/tree/main/community/CM-Configuration-Management/acm-hub-pvc-backup[acm-hub-pvc-backup].
 
 .Procedure
 
@@ -27,7 +27,7 @@ The command must return `NotFound`. VolSync does not overwrite a persistent volu
 +
 If the claim exists, remove it before you create the restore resource. The {global-hub} operator creates the claim while the `MulticlusterGlobalHub` custom resource exists, so the custom resource must not exist on the passive hub cluster.
 
-. Install the policies for the passive hub cluster by running the following commands from the local copy of the policy files:
+. Install the policies for the passive hub cluster by running the following commands from the local copy of the link:https://github.com/open-cluster-management-io/policy-collection/tree/main/community/CM-Configuration-Management/acm-hub-pvc-backup[acm-hub-pvc-backup] policy files:
 +
 [source,bash]
 ----
@@ -124,4 +124,5 @@ The destination policy creates the persistent volume claim with the capacity and
 
 * xref:../backup_restore/backup_restore_activation.adoc#restore-activation-resources[Restore activation resources]
 * xref:../global_hub/global_hub_backup.adoc#global-hub-backup[Backup and restore for {global-hub}]
+* link:https://github.com/open-cluster-management-io/policy-collection/tree/main/community/CM-Configuration-Management/acm-hub-pvc-backup[acm-hub-pvc-backup]
 * xref:../global_hub/global_hub_backup_troubleshoot.adoc#global-hub-backup-troubleshoot[Troubleshooting a {global-hub} restore]

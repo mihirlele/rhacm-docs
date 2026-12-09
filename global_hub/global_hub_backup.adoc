@@ -24,7 +24,7 @@ Velero does not copy the contents of a persistent volume, so the {global-hub} da
 | The `RESTIC_REPOSITORY` path that the `acm-hub-pvc-backup-restic-secret` secret defines
 |===
 
-The `acm-hub-pvc-backup` policies are part of the community policy collection. They are not installed with {acm-short}. You install them, and you create the ConfigMap and secret that they read.
+The `acm-hub-pvc-backup` policies are part of the community policy collection. They are not installed with {acm-short}. You install them, and you create the ConfigMap and secret that they read. See link:https://github.com/open-cluster-management-io/policy-collection/tree/main/community/CM-Configuration-Management/acm-hub-pvc-backup[acm-hub-pvc-backup].
 
 [#global-hub-backup-repository]
 == Repository paths
